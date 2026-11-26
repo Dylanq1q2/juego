@@ -53,8 +53,56 @@ func box(parent: Node3D, pos: Vector3, size: Vector3, color: Color) -> MeshInsta
 	parent.add_child(n)
 	return n
 
+var land := FastNoiseLite.new()
+var world_seed: int
+
+func altitude(x: float,z: float) -> float:
+	var coast := smoothstep(38,72,Vector2(x,z).length())
+	var hills := land.get_noise_2d(x,z)
+	var ground := 4.0 + hills * 6.0 - 9.0 * coast
+	var spring := smoothstep(2,10,Vector2(x-17,z-8).length())
+	return lerpf(-0.7,ground,spring)
+
+func build_island() -> void:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for x in range(-80,80,2):
+		for z in range(-80,80,2):
+			for corner in [Vector2i.ZERO,Vector2i.RIGHT,Vector2i.ONE,Vector2i.ZERO,Vector2i.ONE,Vector2i.DOWN]:
+				var px: int = x + 2*corner.x
+				var pz: int = z + 2*corner.y
+				var y := altitude(px,pz)
+				var hue := Color("#d8bf89").lerp(Color("#79985b"),smoothstep(0.15,2,y))
+				hue = hue.lerp(Color("#525f55"),smoothstep(4,7,y))
+				surface.set_color(hue.lightened(0.07*(1+land.get_noise_2d(px*3,pz*3))))
+				surface.add_vertex(Vector3(px,y,pz))
+	surface.index()
+	surface.generate_normals()
+	var terrain := MeshInstance3D.new()
+	terrain.mesh = surface.commit()
+	var paint := StandardMaterial3D.new()
+	paint.vertex_color_use_as_albedo = true
+	terrain.material_override = paint
+	add_child(terrain)
+	terrain.create_trimesh_collision()
+	var sea := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(550,550)
+	sea.mesh = plane
+	var waves := Shader.new()
+	waves.code = "shader_type spatial; varying vec2 water_pos; void vertex(){water_pos=VERTEX.xz;VERTEX.y+=0.06*sin(VERTEX.x*0.7+TIME)*cos(VERTEX.z*0.9+TIME);} void fragment(){float ripple=sin(water_pos.x*1.8+TIME*1.2+1.7*sin(water_pos.y*0.8+TIME)); ALBEDO=mix(vec3(0.035,0.28,0.29),vec3(0.24,0.59,0.56),smoothstep(0.84,1.0,ripple)*0.6);ROUGHNESS=0.32;}"
+	var sea_paint := ShaderMaterial.new()
+	sea_paint.shader = waves
+	sea.material_override = sea_paint
+	add_child(sea)
+
 func _ready() -> void:
 	randomize()
+	world_seed = randi() & 0x7fffffff
+	seed(world_seed)
+	land.seed = world_seed
+	land.frequency = 0.024
+	land.fractal_octaves = 2
 	var env := WorldEnvironment.new()
 	var e := Environment.new()
 	climate = e
@@ -64,7 +112,12 @@ func _ready() -> void:
 		var angle := TAU * i / 32
 		var peak := Vector3(cos(angle)*110,0,sin(angle)*110)
 		cone(self,peak,randf_range(17,31),randf_range(32,67),Color("#657d83"))
-	e.background_mode = Environment.BG_COLOR
+	e.background_mode = Environment.BG_SKY
+	e.sky = Sky.new()
+	var sky_paint := ProceduralSkyMaterial.new()
+	sky_paint.sky_top_color = Color("#42748e")
+	sky_paint.sky_horizon_color = Color("#f1d6b7")
+	e.sky.sky_material = sky_paint
 	e.background_color = Color(0.48, 0.66, 0.76)
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color(0.67, 0.73, 0.8)
@@ -75,17 +128,9 @@ func _ready() -> void:
 	sun.rotation_degrees = Vector3(-55, -25, 0)
 	sun.shadow_enabled = true
 	add_child(sun)
-	box(self, Vector3(0,-0.3,0), Vector3(150,0.5,150), Color(0.27,0.39,0.22))
-	var floorbody := StaticBody3D.new()
-	var floorcol := CollisionShape3D.new()
-	var floorshape := BoxShape3D.new()
-	floorshape.size = Vector3(150,0.5,150)
-	floorcol.shape = floorshape
-	floorbody.position.y = -0.3
-	floorbody.add_child(floorcol)
-	add_child(floorbody)
+	build_island()
 	player = CharacterBody3D.new()
-	player.position = Vector3(0,1,8)
+	player.position = Vector3(0,altitude(0,8)+1.4,8)
 	var pc := CollisionShape3D.new()
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = 0.35
@@ -96,9 +141,11 @@ func _ready() -> void:
 	camera = Camera3D.new()
 	camera.position.y = 0.65
 	player.add_child(camera)
-	for i in 100:
+	for i in 360:
 		var p := Vector3(randf_range(-60,60),0,randf_range(-60,60))
 		if p.length() < 8: continue
+		p.y = altitude(p.x,p.z)
+		if p.y < 1.2 or land.get_noise_2d(p.x+130,p.z) < -0.23: continue
 		var tree := Node3D.new()
 		tree.position = p
 		add_child(tree)
@@ -110,9 +157,11 @@ func _ready() -> void:
 		var kind: String = ["wood","stone","berries"][i % 3]
 		var p := Vector3(randf_range(-30,30),0,randf_range(-30,30))
 		if p.length() < 5: p.x += 8
+		if altitude(p.x,p.z) < 1: p.x = -absf(p.x)
+		p.y = altitude(p.x,p.z)
 		add_resource(kind,p)
 	var antenna := Node3D.new()
-	antenna.position = Vector3(0,0,-18)
+	antenna.position = Vector3(0,altitude(0,-18),-18)
 	antenna.set_meta("kind","antenna")
 	add_child(antenna)
 	box(antenna,Vector3(0,1,0),Vector3(1.4,2,1.1),Color(0.35,0.39,0.39))
@@ -123,7 +172,9 @@ func _ready() -> void:
 	var lamp := beacon.material_override as StandardMaterial3D
 	lamp.emission_enabled = true
 	lamp.emission = Color.ORANGE_RED
-	var lake := box(self,Vector3(17,0.01,8),Vector3(11,0.04,9),Color(0.15,0.42,0.56))
+	var lake := Node3D.new()
+	lake.position = Vector3(17,0,8)
+	add_child(lake)
 	lake.set_meta("kind","water")
 	objects.append(lake)
 	var canvas := CanvasLayer.new()
@@ -149,13 +200,37 @@ func add_resource(kind: String, pos: Vector3) -> void:
 	n.set_meta("kind",kind)
 	add_child(n)
 	if kind == "wood":
-		box(n,Vector3(0,0.2,0),Vector3(1.0,0.3,0.3),Color(0.48,0.31,0.16))
+		var log_mesh := CylinderMesh.new()
+		log_mesh.radial_segments = 8
+		log_mesh.top_radius = 0.17
+		log_mesh.bottom_radius = 0.23
+		log_mesh.height = 1.4
+		var log_piece := MeshInstance3D.new()
+		log_piece.mesh = log_mesh
+		log_piece.material_override = material(Color("#855636"))
+		log_piece.position.y = 0.18
+		log_piece.rotation.z = PI/2
+		n.add_child(log_piece)
 	elif kind == "stone":
-		box(n,Vector3(0,0.25,0),Vector3(0.6,0.5,0.55),Color(0.55,0.56,0.54))
+		pebble(n,Vector3(0,0.12,0),Vector3(1.1,0.74,0.88),Color("#88938d"))
 	else:
-		box(n,Vector3(0,0.45,0),Vector3(0.9,0.9,0.9),Color(0.19,0.42,0.16))
-		box(n,Vector3(0,0.8,0),Vector3(0.4,0.25,0.4),Color(0.75,0.12,0.18))
+		pebble(n,Vector3(0,0.32,0),Vector3(1.4,1.0,1.2),Color("#526e39"))
+		for i in 8:
+			var angle := TAU*i/8
+			pebble(n,Vector3(cos(angle)*0.49,0.62,sin(angle)*0.43),Vector3.ONE*0.16,Color("#bd3e48"))
+	n.rotation.y = randf()*TAU
 	objects.append(n)
+
+func pebble(parent: Node3D, pos: Vector3, size: Vector3, tint: Color) -> void:
+	var piece := MeshInstance3D.new()
+	var shape := SphereMesh.new()
+	shape.radial_segments = 7
+	shape.rings = 3
+	piece.mesh = shape
+	piece.material_override = material(tint)
+	piece.position = pos
+	piece.scale = size
+	parent.add_child(piece)
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not dead and not won:
@@ -172,7 +247,7 @@ func _input(event: InputEvent) -> void:
 			else:
 				wood -= 4
 				shelter = Node3D.new()
-				shelter.position = Vector3(player.position.x,0,player.position.z)
+				shelter.position = Vector3(player.position.x,altitude(player.position.x,player.position.z),player.position.z)
 				add_child(shelter)
 				for side in [-1,1]:
 					var roof := box(shelter,Vector3(side*1.1,1.5,0),Vector3(0.13,3.7,4),Color("#a56739"))
@@ -269,6 +344,10 @@ func _physics_process(delta: float) -> void:
 	player.velocity.y -= 18*delta
 	if player.is_on_floor() and Input.is_physical_key_pressed(KEY_SPACE): player.velocity.y = 6
 	player.move_and_slide()
+	if player.position.y < -0.5:
+		player.position = Vector3(0,altitude(0,8)+1.4,8)
+		player.velocity = Vector3.ZERO
+		say("La corriente te ha devuelto a tierra.")
 	player.position.x = clamp(player.position.x,-72,72)
 	player.position.z = clamp(player.position.z,-72,72)
 	msg_time -= delta
