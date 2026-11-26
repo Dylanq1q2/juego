@@ -55,6 +55,122 @@ func box(parent: Node3D, pos: Vector3, size: Vector3, color: Color) -> MeshInsta
 
 var land := FastNoiseLite.new()
 var world_seed: int
+var journal := PanelContainer.new()
+var inventory := Label.new()
+var recipe_buttons: Array[Button] = []
+var hatchet := false
+var flask := false
+var stored_water := false
+var tonic := 0
+const RECIPES = [
+	["Hacha de piedra","Recoge el doble de madera",2,2,0],
+	["Cantimplora","Guarda una bebida del manantial",3,1,0],
+	["Tónico de bayas","Recupera 25 de vida",0,0,3],
+	["Hoguera","Protección nocturna",4,3,0],
+	["Refugio","Protección durante el temporal",4,0,0]]
+
+func paper(color: Color) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = color
+	style.set_corner_radius_all(6)
+	style.content_margin_left = 16
+	style.content_margin_right = 16
+	style.content_margin_top = 8
+	style.content_margin_bottom = 8
+	return style
+
+func make_journal(canvas: CanvasLayer) -> void:
+	canvas.add_child(journal)
+	journal.add_theme_stylebox_override("panel",paper(Color("#172c30")))
+	var pages := VBoxContainer.new()
+	journal.add_child(pages)
+	var title := Label.new()
+	title.text = "CUADERNO DE CAMPO"
+	title.add_theme_color_override("font_color",Color("#f2c783"))
+	title.add_theme_font_size_override("font_size",26)
+	pages.add_child(title)
+	var objective := Label.new()
+	objective.text = "Rescate · Enciende una hoguera y lleva 12 de madera\ny 8 de piedra a la antena del norte."
+	pages.add_child(objective)
+	pages.add_child(inventory)
+	for i in RECIPES.size():
+		var b := Button.new()
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.pressed.connect(craft.bind(i))
+		pages.add_child(b)
+		recipe_buttons.append(b)
+	var back := Button.new()
+	back.text = "Volver a la isla   [Tab]"
+	back.pressed.connect(toggle_journal)
+	pages.add_child(back)
+	journal.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	journal.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	journal.grow_vertical = Control.GROW_DIRECTION_BOTH
+	journal.hide()
+
+func toggle_journal() -> void:
+	journal.visible = not journal.visible
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if journal.visible else Input.MOUSE_MODE_CAPTURED
+	refresh_recipes()
+
+func refresh_recipes() -> void:
+	inventory.text = "Madera %d    Piedra %d    Bayas %d    Tónicos %d" % [wood,stone,berries,tonic]
+	for i in RECIPES.size():
+		var r: Array = RECIPES[i]
+		var owned: bool = [hatchet,flask,false,fire,shelter != null][i]
+		var costs := PackedStringArray()
+		for j in 3:
+			if r[j+2] > 0: costs.append("%d %s" % [r[j+2],["madera","piedra","bayas"][j]])
+		recipe_buttons[i].text = "%s   ·   %s\n%s" % [r[0],"Listo" if owned else ", ".join(costs),r[1]]
+		recipe_buttons[i].disabled = owned or wood < r[2] or stone < r[3] or berries < r[4]
+
+func craft(i: int) -> void:
+	refresh_recipes()
+	if recipe_buttons[i].disabled: return
+	if i >= 3:
+		var key := InputEventKey.new()
+		key.keycode = KEY_F if i == 3 else KEY_B
+		key.pressed = true
+		toggle_journal()
+		_input(key)
+		return
+	var r: Array = RECIPES[i]
+	wood -= r[2]
+	stone -= r[3]
+	berries -= r[4]
+	match i:
+		0: hatchet = true
+		1: flask = true
+		2: tonic += 1
+	refresh_recipes()
+
+func grow_meadows() -> void:
+	var blades := MultiMesh.new()
+	blades.transform_format = MultiMesh.TRANSFORM_3D
+	blades.use_colors = true
+	var tuft := PrismMesh.new()
+	tuft.size = Vector3(0.18,0.46,0.09)
+	blades.mesh = tuft
+	blades.instance_count = 15000
+	var count := 0
+	for patch in 1400:
+		var center := Vector2(randf_range(-60,60),randf_range(-60,60))
+		if altitude(center.x,center.y) < 1.4: continue
+		for blade in 10:
+			var p := center + Vector2(randf_range(-1,1),randf_range(-1,1))
+			var height := randf_range(0.55,1.4)
+			var basis := Basis(Vector3.UP,randf()*TAU).scaled(Vector3.ONE*height)
+			blades.set_instance_transform(count,Transform3D(basis,Vector3(p.x,altitude(p.x,p.y)+0.18*height,p.y)))
+			blades.set_instance_color(count,Color("#789154").lerp(Color("#d4bb6c"),randf()*0.8))
+			count += 1
+	blades.visible_instance_count = count
+	var grass := MultiMeshInstance3D.new()
+	grass.multimesh = blades
+	var leaf := StandardMaterial3D.new()
+	leaf.vertex_color_use_as_albedo = true
+	grass.material_override = leaf
+	grass.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(grass)
 
 func altitude(x: float,z: float) -> float:
 	var coast := smoothstep(38,72,Vector2(x,z).length())
@@ -127,8 +243,10 @@ func _ready() -> void:
 	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-55, -25, 0)
 	sun.shadow_enabled = true
+	sun.light_color = Color("#ffe3b8")
 	add_child(sun)
 	build_island()
+	grow_meadows()
 	player = CharacterBody3D.new()
 	player.position = Vector3(0,altitude(0,8)+1.4,8)
 	var pc := CollisionShape3D.new()
@@ -192,6 +310,9 @@ func _ready() -> void:
 	cross.position = Vector2(632,345)
 	cross.add_theme_font_size_override("font_size",24)
 	canvas.add_child(cross)
+	make_journal(canvas)
+	hud.add_theme_stylebox_override("normal",paper(Color("#182e32df")))
+	prompt.add_theme_stylebox_override("normal",paper(Color("#182e32df")))
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 func add_resource(kind: String, pos: Vector3) -> void:
@@ -233,6 +354,20 @@ func pebble(parent: Node3D, pos: Vector3, size: Vector3, tint: Color) -> void:
 	parent.add_child(piece)
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and not dead and not won:
+		if event.keycode == KEY_TAB or (journal.visible and event.keycode == KEY_ESCAPE):
+			toggle_journal()
+			get_viewport().set_input_as_handled()
+			return
+		if journal.visible: return
+		if event.keycode == KEY_T and tonic > 0 and health < 100:
+			tonic -= 1
+			health = minf(100,health+25)
+			say("Tónico consumido")
+		if event.keycode == KEY_G and stored_water and thirst < 100:
+			stored_water = false
+			thirst = minf(100,thirst+60)
+			say("Cantimplora vacía")
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not dead and not won:
 		player.rotate_y(-event.relative.x * 0.0025)
 		camera.rotation.x = clamp(camera.rotation.x - event.relative.y * 0.0025,-1.4,1.4)
@@ -287,8 +422,9 @@ func interact() -> void:
 		return
 	match target.get_meta("kind"):
 		"wood":
-			wood += 2
-			say("+2 madera")
+			var yield_amount := 4 if hatchet else 2
+			wood += yield_amount
+			say("+%d madera" % yield_amount)
 		"stone":
 			stone += 2
 			say("+2 piedra")
@@ -297,6 +433,7 @@ func interact() -> void:
 			say("+2 bayas")
 		"water":
 			thirst = 100
+			stored_water = flask
 			say("Has bebido agua.")
 			return
 		"antenna":
@@ -310,6 +447,7 @@ func interact() -> void:
 	target.queue_free()
 
 func _physics_process(delta: float) -> void:
+	if journal.visible: return
 	if dead or won:
 		prompt.text = message
 		return
@@ -351,7 +489,7 @@ func _physics_process(delta: float) -> void:
 	player.position.x = clamp(player.position.x,-72,72)
 	player.position.z = clamp(player.position.z,-72,72)
 	msg_time -= delta
-	hud.text = "ULTIMA SENAL  |  %s\nVida %d   Hambre %d   Sed %d\nMadera %d/12   Piedra %d/8   Bayas %d   Hoguera: %s\nObjetivo: repara la antena al norte del punto inicial." % ["NOCHE" if night else "DIA",health,hunger,thirst,wood,stone,berries,"SI" if fire else "NO"]
-	prompt.text = (message + "\n" if msg_time > 0 else "") + "WASD mover  |  Raton mirar  |  E recoger / beber / reparar  |  Q comer  |  F hoguera  |  ESC liberar raton"
-	hud.text += "\nShift · correr   %d%%   |   B · refugio (4 madera)" % int(endurance)
-	hud.text += "\n" + ("Bajo techo" if covered else "Temporal · busca refugio") if storm else "\nTemporal en %d s" % ceili(68-fmod(time,100))
+	hud.text = "ÚLTIMA SEÑAL   /   %s\nVida %d     Hambre %d     Sed %d\n%s" % ["NOCHE" if night else "DÍA",health,hunger,thirst,"Temporal · busca refugio" if storm else "Próximo temporal en %d s" % ceili(68-fmod(time,100))]
+	prompt.text = (message+"\n" if msg_time > 0 else "")+"Tab · inventario y fabricación     E · interactuar     Q · comer"
+	if flask: prompt.text += "     G · cantimplora %s" % ("llena" if stored_water else "vacía")
+	if tonic > 0: prompt.text += "     T · tónico"
