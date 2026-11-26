@@ -18,6 +18,24 @@ var dead := false
 var message := "Encuentra recursos y repara la antena."
 var msg_time := 6.0
 var sun: DirectionalLight3D
+var endurance := 100.0
+var shelter: Node3D
+var climate: Environment
+var beacon: MeshInstance3D
+
+func cone(parent: Node3D, pos: Vector3, radius: float, height: float, tint: Color) -> MeshInstance3D:
+	var model := MeshInstance3D.new()
+	var shape := CylinderMesh.new()
+	shape.radial_segments = 7
+	shape.rings = 0
+	shape.top_radius = 0
+	shape.bottom_radius = radius
+	shape.height = height
+	model.mesh = shape
+	model.material_override = material(tint)
+	model.position = pos
+	parent.add_child(model)
+	return model
 
 func material(c: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -39,6 +57,13 @@ func _ready() -> void:
 	randomize()
 	var env := WorldEnvironment.new()
 	var e := Environment.new()
+	climate = e
+	e.fog_enabled = true
+	e.fog_density = 0.007
+	for i in 32:
+		var angle := TAU * i / 32
+		var peak := Vector3(cos(angle)*110,0,sin(angle)*110)
+		cone(self,peak,randf_range(17,31),randf_range(32,67),Color("#657d83"))
 	e.background_mode = Environment.BG_COLOR
 	e.background_color = Color(0.48, 0.66, 0.76)
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -79,7 +104,8 @@ func _ready() -> void:
 		add_child(tree)
 		box(tree,Vector3(0,1.7,0),Vector3(0.5,3.4,0.5),Color(0.32,0.22,0.13))
 		for j in 3:
-			box(tree,Vector3(0,3.2+j*0.65,0),Vector3(2.8-j*0.6,1.2,2.8-j*0.6),Color(0.13+randf()*0.06,0.30+randf()*0.08,0.17))
+			cone(tree,Vector3(0,2.7+j,0),2.0-j*0.47,2.8,Color(0.08+j*0.035,0.25+j*0.05,0.17))
+		tree.scale *= randf_range(0.78,1.4)
 	for i in 42:
 		var kind: String = ["wood","stone","berries"][i % 3]
 		var p := Vector3(randf_range(-30,30),0,randf_range(-30,30))
@@ -93,6 +119,10 @@ func _ready() -> void:
 	box(antenna,Vector3(0,3,0),Vector3(0.15,4,0.15),Color(0.68,0.7,0.66))
 	box(antenna,Vector3(0,4.2,0),Vector3(2,0.12,0.12),Color(0.68,0.7,0.66))
 	objects.append(antenna)
+	beacon = cone(antenna,Vector3(0,5.4,0),0.38,0.8,Color.CORAL)
+	var lamp := beacon.material_override as StandardMaterial3D
+	lamp.emission_enabled = true
+	lamp.emission = Color.ORANGE_RED
 	var lake := box(self,Vector3(17,0.01,8),Vector3(11,0.04,9),Color(0.15,0.42,0.56))
 	lake.set_meta("kind","water")
 	objects.append(lake)
@@ -136,6 +166,18 @@ func _input(event: InputEvent) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED else Input.MOUSE_MODE_CAPTURED
 		if event.keycode == KEY_R and (dead or won): get_tree().reload_current_scene()
 		if dead or won: return
+		if event.keycode == KEY_B and shelter == null:
+			if wood < 4:
+				say("Refugio: reúne 4 de madera.")
+			else:
+				wood -= 4
+				shelter = Node3D.new()
+				shelter.position = Vector3(player.position.x,0,player.position.z)
+				add_child(shelter)
+				for side in [-1,1]:
+					var roof := box(shelter,Vector3(side*1.1,1.5,0),Vector3(0.13,3.7,4),Color("#a56739"))
+					roof.rotation.z = side*0.64
+				say("Refugio listo. Aquí recuperas vida durante el temporal.")
 		if event.keycode == KEY_E: interact()
 		if event.keycode == KEY_F:
 			if wood >= 4 and stone >= 3 and not fire:
@@ -197,6 +239,12 @@ func _physics_process(delta: float) -> void:
 		prompt.text = message
 		return
 	time += delta
+	var storm := fmod(time,100.0) > 68.0
+	var covered := shelter != null and player.position.distance_to(shelter.position) < 3.0
+	climate.fog_density = move_toward(climate.fog_density,0.06 if storm else 0.007,delta*0.006)
+	beacon.visible = fmod(time,1.5) < 1.0
+	if storm:
+		health = clampf(health + delta*(1.2 if covered else -0.7),0,100)
 	hunger = max(0.0,hunger-delta*0.12)
 	thirst = max(0.0,thirst-delta*0.18)
 	var night := sin(time*0.025) < -0.2
@@ -213,8 +261,11 @@ func _physics_process(delta: float) -> void:
 	if Input.is_physical_key_pressed(KEY_A): dir.x -= 1
 	if Input.is_physical_key_pressed(KEY_D): dir.x += 1
 	dir = (player.transform.basis * dir.normalized())
-	player.velocity.x = dir.x * 5
-	player.velocity.z = dir.z * 5
+	var running := Input.is_physical_key_pressed(KEY_SHIFT) and dir.length_squared() > 0 and endurance > 2
+	endurance = clampf(endurance + delta*(-14 if running else 8),0,100)
+	var speed := 8.0 if running else 5.0
+	player.velocity.x = dir.x * speed
+	player.velocity.z = dir.z * speed
 	player.velocity.y -= 18*delta
 	if player.is_on_floor() and Input.is_physical_key_pressed(KEY_SPACE): player.velocity.y = 6
 	player.move_and_slide()
@@ -223,3 +274,5 @@ func _physics_process(delta: float) -> void:
 	msg_time -= delta
 	hud.text = "ULTIMA SENAL  |  %s\nVida %d   Hambre %d   Sed %d\nMadera %d/12   Piedra %d/8   Bayas %d   Hoguera: %s\nObjetivo: repara la antena al norte del punto inicial." % ["NOCHE" if night else "DIA",health,hunger,thirst,wood,stone,berries,"SI" if fire else "NO"]
 	prompt.text = (message + "\n" if msg_time > 0 else "") + "WASD mover  |  Raton mirar  |  E recoger / beber / reparar  |  Q comer  |  F hoguera  |  ESC liberar raton"
+	hud.text += "\nShift · correr   %d%%   |   B · refugio (4 madera)" % int(endurance)
+	hud.text += "\n" + ("Bajo techo" if covered else "Temporal · busca refugio") if storm else "\nTemporal en %d s" % ceili(68-fmod(time,100))
