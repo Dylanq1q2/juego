@@ -4,6 +4,12 @@ Supervivencia 3D en primera persona para Windows x64. Empiezas por la tarde. Bus
 
 ## Primera partida
 
+[Descargar el juego para Windows](https://github.com/Dylanq1q2/juego/releases/latest/download/Ultima-Senal-Frontera-Windows.zip)
+
+![Bosque fronterizo durante la tarde](docs/valle.jpg)
+
+![Cuaderno con inventario y recetas](docs/cuaderno.jpg)
+
 1. Acércate a los recursos, míralos y pulsa **E**. En el manantial, la misma tecla te permite beber.
 2. Abre el cuaderno con **Tab**, fabrica palos y después un hacha. Selecciona la herramienta para talar. El pico permite extraer mineral. Consulta los ingredientes en cada receta.
 3. Fabrica una hoguera, selecciónala y mira el terreno. La previsualización indica si puedes colocarla con **clic izquierdo**. Cerca del fuego puedes asar carne desde el cuaderno. El cobertizo ayuda a protegerte del mal tiempo.

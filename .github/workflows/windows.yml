@@ -41,3 +41,22 @@ jobs:
           if (!(Test-Path partida.log)) { throw "El motor no produjo un registro" }
           Get-Content partida.log
           if (Select-String -Path partida.log -Pattern 'SCRIPT ERROR|^ERROR:') { throw "Error de arranque" }
+  publicar:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: comprobar-windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: UltimaSenal-Windows
+          path: paquete
+      - name: Publicar el ejecutable verificado con su guía
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp README.md paquete/GUIA.md
+          zip -j Ultima-Senal-Frontera-Windows.zip paquete/UltimaSenal.exe paquete/GUIA.md
+          gh release create "$GITHUB_REF_NAME" Ultima-Senal-Frontera-Windows.zip --verify-tag --title "Última Señal · La frontera" --notes "Extrae el ZIP y abre UltimaSenal.exe en Windows de 64 bits."
