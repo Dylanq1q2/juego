@@ -114,6 +114,9 @@ func equip(id: String) -> void:
 		rod(Vector3(0,0.0,-0.04),0.022,0.11,Color("#d3c19b"))
 	elif id in ["fire","floor","wall","shelter","bench"]:
 		held_kit(id)
+	elif id == "berry_stew":
+		lump(Vector3(0,0.08,-0.07),Vector3(0.20,0.10,0.17),Color("#936845"))
+		lump(Vector3(0,0.125,-0.07),Vector3(0.15,0.024,0.13),Color("#a94554"))
 
 func lump(pos: Vector3, dimensions: Vector3, tint: Color) -> MeshInstance3D:
 	var mesh := SphereMesh.new()
@@ -278,6 +281,11 @@ func consume(id: String) -> bool:
 			if hunger>=100 and health>=100: return false
 			hunger = minf(100,hunger+30)
 			health = minf(100,health+6)
+		"berry_stew":
+			if hunger >= 100 and thirst >= 100 and temp >= 36.8: return false
+			hunger = minf(100,hunger+25)
+			thirst = minf(100,thirst+14)
+			temp = maxf(temp,minf(36.8,temp+0.85))
 		"bandage":
 			if not bleeding and health>=100: return false
 			bleeding = false

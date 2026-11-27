@@ -28,6 +28,11 @@ var weight_label: Label
 var use_btn: Button
 var drop_btn: Button
 var notice_time := 0.0
+var build_card: PanelContainer
+var build_title := Label.new()
+var build_status := Label.new()
+var category := "Fabricación"
+var batches := 1
 
 func surface(color: Color, border: Color, margin: int) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
@@ -115,6 +120,14 @@ func setup(bag: Node) -> void:
 	hint.add_theme_constant_override("outline_size",5)
 	pin(quick,hud,Control.PRESET_CENTER_BOTTOM,Rect2(-355,-78,710,58))
 	quick.alignment=BoxContainer.ALIGNMENT_CENTER
+	build_card = card(10)
+	pin(build_card,hud,Control.PRESET_BOTTOM_RIGHT,Rect2(-318,-198,300,108))
+	var construction := VBoxContainer.new()
+	build_card.add_child(construction)
+	construction.add_child(build_title)
+	construction.add_child(build_status)
+	construction.add_child(txt("Clic · colocar     Z/C · girar     V · anclaje\nRe Pág / Av Pág · altura (modo libre)",13))
+	build_card.hide()
 	root.add_child(shade)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shade.color=Color("#111d18a6")
@@ -172,14 +185,17 @@ func refresh_pack() -> void:
 	var item: String=pack.selected_item()
 	weight_label.text="%.1f kg   ·   %s"%[pack.weight(),pack.label(item) if not item.is_empty() else "Hueco vacío"]
 	if pack.max_durability(item)>0: weight_label.text+="   ·   Durabilidad %d/%d"%[pack.selected_durability(),pack.max_durability(item)]
-	use_btn.disabled=item not in ["berries","bandage","cooked_meat","raw_meat"]
+	use_btn.disabled=item not in ["berries","bandage","cooked_meat","raw_meat","berry_stew"]
 	drop_btn.disabled=item.is_empty()
 	erase_children(recipes)
 	for recipe: String in pack.recipe_ids():
-		var b:=btn("%s\n%s"%[pack.label(recipe),pack.recipe_text(recipe)],"craft:"+recipe)
+		var group: String = pack.recipe_category(recipe)
+		if (category == "Construcción") != (group == "Construcción"): continue
+		var title := "%s   ×%d" % [pack.label(pack.recipe_item(recipe)),pack.recipe_output(recipe)*batches]
+		var b:=btn("%s · %s\n%s"%[group,title,pack.recipe_text(recipe,batches)],"craft:%s:%d"%[recipe,batches])
 		b.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 		b.alignment=HORIZONTAL_ALIGNMENT_LEFT
-		b.disabled=not pack.can_craft(recipe,bool(stats.get("near_fire",false)),bool(stats.get("near_bench",false)))
+		b.disabled=not pack.can_craft(recipe,bool(stats.get("near_fire",false)),bool(stats.get("near_bench",false)),batches)
 		recipes.add_child(b)
 
 func notify(s: String) -> void:
@@ -206,6 +222,11 @@ func update_hud(snapshot: Dictionary, context: String) -> void:
 	warnings.text=" · ".join(flags)
 	warnings.visible=not flags.is_empty()
 	hint.text=context
+	build_card.visible = stats.has("building")
+	if build_card.visible:
+		build_title.text = "%s  ·  %s" % [stats.building,"Anclaje" if stats.snap else "Libre"]
+		build_status.text = stats.placement
+		build_status.modulate = [Color("#94e0ae"),GOLD,Color("#ff967d")][int(stats.placement_status)]
 
 func show_screen(id: String, snapshot: Dictionary={}) -> void:
 	mode=id
@@ -221,6 +242,8 @@ func show_screen(id: String, snapshot: Dictionary={}) -> void:
 	Input.mouse_mode=Input.MOUSE_MODE_CAPTURED if hud.visible else Input.MOUSE_MODE_VISIBLE
 	if hud.visible: return
 	page=card(22)
+	page.modulate.a = 0
+	page.create_tween().tween_property(page,"modulate:a",1,0.16)
 	if mode=="inventory":
 		pin(page,shade,Control.PRESET_CENTER,Rect2(-506,-274,1012,548))
 		inventory_page()
@@ -281,7 +304,19 @@ func inventory_page() -> void:
 	var right:=VBoxContainer.new()
 	right.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	cols.add_child(right)
-	right.add_child(txt("Fabricación",21,GOLD))
+	var filters := HBoxContainer.new()
+	right.add_child(filters)
+	for label in ["Fabricación","Construcción"]:
+		var tab := Button.new()
+		tab.text = label
+		tab.pressed.connect(change_category.bind(label))
+		filters.add_child(tab)
+	var quantity := OptionButton.new()
+	for count in range(1,6):
+		quantity.add_item("%d lote%s" % [count,"" if count == 1 else "s"])
+	quantity.select(batches-1)
+	quantity.item_selected.connect(change_batches)
+	filters.add_child(quantity)
 	var scroll:=ScrollContainer.new()
 	scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
@@ -289,4 +324,12 @@ func inventory_page() -> void:
 	recipes=VBoxContainer.new()
 	recipes.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	scroll.add_child(recipes)
+	refresh_pack()
+
+func change_category(value: String) -> void:
+	category = value
+	refresh_pack()
+
+func change_batches(index: int) -> void:
+	batches = index+1
 	refresh_pack()

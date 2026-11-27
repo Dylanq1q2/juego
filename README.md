@@ -24,6 +24,21 @@ Supervivencia 3D en primera persona para Windows x64. Empiezas por la tarde. Bus
 | 1–6 | Seleccionar una casilla rápida |
 | Q / X | Usar o soltar una unidad seleccionada |
 | Tab / Esc | Cuaderno / pausa |
+| B | Abrir la pestaña Construcción |
+| Z / C | Girar el kit equipado 15° en colocación libre |
+| V | Alternar colocación libre y anclaje |
+| Re Pág / Av Pág | Subir o bajar la base 15 cm en modo libre |
+| U | Reforzar la hoguera a la que apuntas por 4 de piedra |
+
+El color de la vista previa indica si la pieza está lista (verde), requiere
+apoyos (ámbar) o está bloqueada (rojo). Los cimientos se ajustan al suelo hasta
+una altura de 3,5 m. Con anclaje activo, apunta a un borde de piso para unir
+un muro, o a un muro para colocar otro encima. Para desmontar una base, retira
+primero las piezas que sostiene.
+
+El cuaderno permite fabricar entre uno y cinco lotes por acción. Una hoguera
+permite preparar compota de bayas. La mesa de trabajo permite sacar cuatro
+tablones de dos unidades de madera. Reforzar una hoguera amplía su alcance.
 
 En el cuaderno puedes arrastrar una pila sobre otra casilla para intercambiarlas.
 Para asignarla a la barra rápida con el teclado, selecciónala y pulsa **1–6**.

@@ -61,10 +61,12 @@ func _physics_process(delta: float) -> void:
 	interface_wait -= delta
 	if interface_wait <= 0:
 		interface_wait = 0.12
-		var hint: String = camp.placement_note if id in KITS else world.target_hint(player.position,player.forward(),id)
-		if hint.is_empty() and id in KITS: hint = "Clic · colocar " + pack.label(id)
+		var hint: String = "" if id in KITS else world.target_hint(player.position,player.forward(),id)
 		if hint.is_empty(): hint = camp.dismantle_hint(player.position,player.forward())
-		ui.update_hud(snapshot(),hint)
+		var data := snapshot()
+		if id in KITS:
+			data.merge({"building":pack.label(id),"placement":camp.placement_note,"snap":camp.snap,"placement_status":camp.status})
+		ui.update_hud(data,hint)
 		sound.weather(GameManager.rain,true)
 
 func _input(event: InputEvent) -> void:
@@ -75,6 +77,9 @@ func _input(event: InputEvent) -> void:
 			command("pause" if mode == "play" else "resume")
 		elif event.physical_keycode == KEY_TAB and mode in ["play","inventory"]:
 			command("inventory" if mode == "play" else "resume")
+		elif event.physical_keycode == KEY_B and mode in ["play","inventory"]:
+			if mode == "play": command("inventory")
+			ui.change_category("Construcción")
 		elif mode == "inventory" and event.physical_keycode >= KEY_1 and event.physical_keycode <= KEY_6:
 			pack.swap_slots(pack.selected,event.physical_keycode-KEY_1)
 		elif mode == "play":
@@ -85,6 +90,18 @@ func _input(event: InputEvent) -> void:
 				KEY_Q: command("use")
 				KEY_X: command("drop")
 				KEY_R: dismantle()
+				KEY_Z,KEY_C,KEY_V,KEY_PAGEUP,KEY_PAGEDOWN:
+					if pack.selected_item() in KITS:
+						match event.physical_keycode:
+							KEY_Z: camp.adjust(-PI/12,0,false)
+							KEY_C: camp.adjust(PI/12,0,false)
+							KEY_V: camp.adjust(0,0,true)
+							KEY_PAGEUP: camp.adjust(0,0.15,false)
+							KEY_PAGEDOWN: camp.adjust(0,-0.15,false)
+				KEY_U:
+					var before: int = pack.amount("stone")
+					ui.notify(camp.upgrade_at(player.position,player.forward(),pack))
+					if before != pack.amount("stone"): sound.cue("build")
 				_:
 					if event.physical_keycode >= KEY_1 and event.physical_keycode <= KEY_6:
 						pack.select_slot(event.physical_keycode-KEY_1)
@@ -114,10 +131,13 @@ func command(id: String) -> void:
 			else: ui.notify("No puedes usarlo ahora")
 		_:
 			if id.begins_with("craft:"):
-				var recipe := id.trim_prefix("craft:")
-				if pack.craft(recipe,camp.near_fire(player.position),camp.near_bench(player.position)):
+				var fields := id.split(":")
+				var recipe := fields[1]
+				var count := int(fields[2]) if fields.size() > 2 else 1
+				if pack.craft(recipe,camp.near_fire(player.position),camp.near_bench(player.position),count):
 					sound.cue("forge")
-					ui.notify("Fabricado · "+pack.label(recipe))
+					ui.notify("Fabricado · %s ×%d" % [pack.label(pack.recipe_item(recipe)),pack.recipe_output(recipe)*count])
+				else: ui.notify("Comprueba los materiales, la estación y el espacio")
 			elif id.begins_with("select:"):
 				pack.select_slot(id.trim_prefix("select:").to_int())
 
@@ -146,6 +166,7 @@ func gather() -> void:
 func primary() -> void:
 	var item: String = pack.selected_item()
 	if item in KITS:
+		camp.preview(world,player.position,player.forward(),item)
 		if camp.place(item):
 			pack.remove_item(item,1)
 			sound.cue("build")
@@ -166,3 +187,5 @@ func dismantle() -> void:
 		if pack.add_item(kit,1) == 0: world.drop_item(player.position,kit,1)
 		ui.notify("Recuperado · "+pack.label(kit))
 		sound.cue("build")
+	elif not camp.dismantle_hint(player.position,player.forward()).is_empty():
+		ui.notify("Retira primero las piezas ancladas")

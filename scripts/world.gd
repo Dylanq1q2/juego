@@ -23,6 +23,7 @@ var sky := ProceduralSkyMaterial.new()
 var rainfx := CPUParticles3D.new()
 var clock := 0.0
 var tick := 0.0
+var ground_rid: RID
 
 func height_at(x:float,z:float) -> float:
 	var high := 1.0 + hills.get_noise_2d(x,z)*6.0*smoothstep(4,25,Vector2(x,z).length())
@@ -94,6 +95,9 @@ func build_land() -> void:
 			triangle(s,pts[0],pts[2],pts[3],tint)
 	var ground := display(self,s.commit())
 	ground.create_trimesh_collision()
+	var ground_body := ground.get_child(0) as StaticBody3D
+	ground_body.set_collision_layer_value(6,true)
+	ground_rid = ground_body.get_rid()
 	for i in 4:
 		var edge := StaticBody3D.new()
 		var box := BoxShape3D.new()

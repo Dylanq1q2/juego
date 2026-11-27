@@ -14,16 +14,29 @@ var _query := PhysicsShapeQueryParameters3D.new()
 var _volume := BoxShape3D.new()
 var _placed: Array[StaticBody3D] = []
 var _palette: Dictionary = {}
+var snap := false
+var turn := 0.0
+var lift := 0.0
+var status := 2
+var _feet: Array[Vector3] = []
+var _ghost_feet := Node3D.new()
+var _anchor: StaticBody3D
 
 func _ready() -> void:
 	_query.shape = _volume
 	_query.margin = 0.005
-	for tint in [Color("#ff7d6a99"), Color("#8ee1b494")]:
+	add_child(_ghost_feet)
+	for tint in [Color("#8ee1b494"),Color("#ffcc7099"),Color("#ff7d6a99")]:
 		var paint := StandardMaterial3D.new()
 		paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		paint.albedo_color = tint
 		_tints.append(paint)
+
+func adjust(rotation_step: float, height_step: float, toggle_snap: bool) -> void:
+	turn = wrapf(turn+rotation_step,-PI,PI)
+	lift = clampf(lift+height_step,0,1.5)
+	if toggle_snap: snap = not snap
 
 func preview(world: Node, pos: Vector3, forward: Vector3, kit: String) -> void:
 	if kit != _kit:
@@ -38,43 +51,145 @@ func preview(world: Node, pos: Vector3, forward: Vector3, kit: String) -> void:
 			add_child(_ghost)
 			_design(_ghost,kit,true)
 	if _ghost == null:
+		_sync_ghost_feet()
 		can_place = false
 		placement_note = ""
 		return
-	var heading := Vector3(forward.x,0,forward.z).normalized()
-	var point := pos + heading*3.0
-	point.x = snappedf(point.x,3.0)
-	point.z = snappedf(point.z,3.0)
-	var basis := Basis(Vector3.UP,snappedf(atan2(heading.x,heading.z),PI/2))
-	if kit == "wall": point -= basis.z*1.5
-	var low := INF
+	var heading := forward.slide(Vector3.UP).normalized()
+	if heading.is_zero_approx(): heading = Vector3.FORWARD
+	var eye := pos+Vector3.UP*0.68
+	var ground_id: RID = world.ground_rid
+	_query.exclude = [ground_id]
+	var ray := PhysicsRayQueryParameters3D.create(eye,eye+forward*5.0,1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
+	var point := pos+heading*3.0
+	if not hit.is_empty() and eye.distance_to(hit.position) >= 1.35:
+		point = hit.position
+	point.y = 0
+	var basis := Basis(Vector3.UP,turn)
+	_anchor = null
+	var anchor_height := -INF
+	if snap:
+		var anchor_result := _snap_point(point,kit,hit.get("collider"),hit.get("position",pos).y)
+		if not anchor_result.is_empty():
+			point = anchor_result.point
+			basis = anchor_result.basis
+			_anchor = anchor_result.anchor
+			anchor_height = point.y
+		else:
+			point.x = snappedf(point.x,1.5)
+			point.z = snappedf(point.z,1.5)
+	_feet.clear()
+	var samples: Array[Vector3] = []
 	var high := -INF
+	var missing := false
 	for a in [-0.5,0.0,0.5]:
 		for b in [-0.5,0.0,0.5]:
-			var corner := point + basis*Vector3(a*_volume.size.x,0,b*_volume.size.z)
-			var ground: float = world.height_at(corner.x,corner.z)
-			low = minf(low,ground)
-			high = maxf(high,ground)
-	point.y = high + 0.035
+			var offset := Vector3(a*_volume.size.x,0,b*_volume.size.z)
+			var corner := point+basis*offset
+			var probe := PhysicsRayQueryParameters3D.create(corner+Vector3.UP*20,corner-Vector3.UP*20,32)
+			var ground_hit := get_world_3d().direct_space_state.intersect_ray(probe)
+			if ground_hit.is_empty():
+				missing = true
+				continue
+			var altitude: float = ground_hit.position.y
+			high = maxf(high,altitude)
+			if absf(a)>0 and absf(b)>0: samples.append(Vector3(offset.x,altitude,offset.z))
+	point.y = (world.height_at(point.x,point.z) if missing else maxf(high,anchor_height))+0.025
+	if _anchor == null: point.y += lift
+	var longest := 0.0
+	if not missing and (_anchor == null or point.y>anchor_height+0.10):
+		for foot in samples:
+			var depth := point.y-foot.y
+			longest = maxf(longest,depth)
+			if depth > 0.08: _feet.append(Vector3(foot.x,depth,foot.z))
 	_candidate = Transform3D(basis,point)
 	_ghost.global_transform = _candidate
 	if Vector2(point.x-pos.x,point.z-pos.z).length() > 4.6:
 		placement_note = "Acércate"
 	elif Vector2(point.x-10,point.z-5).length() < 4:
 		placement_note = "Busca tierra seca"
-	elif high-low > 0.45:
-		placement_note = "Terreno demasiado inclinado"
+	elif missing:
+		placement_note = "Falta suelo firme"
+	elif longest > 3.5:
+		placement_note = "Los apoyos superarían 3,5 m"
+	elif _anchor != null and point.y > anchor_height+0.1:
+		placement_note = "El terreno invade el anclaje"
 	elif _occupied():
 		placement_note = "Espacio ocupado"
 	else:
 		placement_note = ""
 	can_place = placement_note.is_empty()
+	status = 2 if not can_place else (1 if not _feet.is_empty() else 0)
+	if can_place:
+		placement_note = "Con cimientos" if status == 1 else ("Anclaje listo" if _anchor else "Listo para colocar")
 	for part in _ghost.get_children():
-		if part is MeshInstance3D: part.material_override = _tints[int(can_place)]
+		if part is MeshInstance3D: part.material_override = _tints[status]
+	_sync_ghost_feet()
+
+func _snap_point(point: Vector3, kit: String, aimed_body: Object, aim_y: float) -> Dictionary:
+	var best_score := INF
+	var result := {}
+	for piece in _placed:
+		var kind: String = piece.get_meta("kit")
+		var options: Array[Vector3] = []
+		if kind == "floor":
+			if kit == "wall":
+				options.assign([Vector3(1.29,0.16,0),Vector3(-1.29,0.16,0),Vector3(0,0.16,1.29),Vector3(0,0.16,-1.29)])
+			elif kit != "floor": options.append(Vector3.UP*0.16)
+			else: options.assign([Vector3(2.75,0,0),Vector3(-2.75,0,0),Vector3(0,0,2.75),Vector3(0,0,-2.75)])
+		elif kind == "wall" and kit == "wall":
+			options.append(Vector3.UP*2.11)
+		for offset in options:
+			var p := piece.to_global(offset)
+			var distance := Vector2(p.x-point.x,p.z-point.z).length()
+			if distance >= 1.15: continue
+			var score := distance + absf(p.y-aim_y)*0.20
+			if aimed_body == piece: score -= 0.6
+			if score >= best_score: continue
+			best_score = score
+			var alignment := piece.global_basis
+			if kind == "floor" and kit == "wall" and offset.x != 0:
+				alignment = alignment.rotated(Vector3.UP,PI/2)
+			result = {"point":p,"basis":alignment,"anchor":piece if kit != "floor" else null}
+	return result
+
+func _support(parent: Node3D, foot: Vector3, ghost: bool) -> MeshInstance3D:
+	var mesh := BoxMesh.new()
+	var width := 0.22 if _kit not in ["fire","bench"] else 0.30
+	mesh.size = Vector3(width,foot.y+0.03,width)
+	var at := Vector3(foot.x,-foot.y*0.5,foot.z)
+	var post := _part(parent,mesh,at,"#777367" if _kit in ["fire","bench"] else "#503827")
+	if not ghost: _solid(parent,at,mesh.size)
+	return post
+
+func _sync_ghost_feet() -> void:
+	_ghost_feet.visible = _ghost != null
+	if _ghost == null: return
+	_ghost_feet.global_transform = _candidate
+	for i in maxi(_ghost_feet.get_child_count(),_feet.size()):
+		if i >= _feet.size():
+			_ghost_feet.get_child(i).hide()
+			continue
+		var foot := _feet[i]
+		var post := _support(_ghost_feet,foot,true) if i>=_ghost_feet.get_child_count() else _ghost_feet.get_child(i) as MeshInstance3D
+		post.position = Vector3(foot.x,-foot.y*0.5,foot.z)
+		var mesh := post.mesh as BoxMesh
+		mesh.size = Vector3(mesh.size.x,foot.y+0.025,mesh.size.z)
+		post.material_override = _tints[status]
+		post.show()
 
 func _occupied() -> bool:
+	_query.collision_mask = 5
+	_query.shape = _volume
 	_query.transform = _candidate.translated(Vector3.UP*_volume.size.y*0.5)
 	if not get_world_3d().direct_space_state.intersect_shape(_query,1).is_empty(): return true
+	for foot in _feet:
+		var leg := BoxShape3D.new()
+		leg.size = Vector3(0.30,foot.y,0.30)
+		_query.shape = leg
+		_query.transform = _candidate * Transform3D(Basis.IDENTITY,Vector3(foot.x,-foot.y*0.5,foot.z))
+		if not get_world_3d().direct_space_state.intersect_shape(_query,1).is_empty(): return true
 	for piece in _placed:
 		if piece.global_position.distance_squared_to(_candidate.origin)<0.08: return true
 	return false
@@ -83,13 +198,43 @@ func place(kit: String) -> bool:
 	if not can_place or kit != _kit or not SIZES.has(kit) or _occupied(): return false
 	var piece := StaticBody3D.new()
 	piece.set_meta("kit",kit)
+	piece.set_meta("anchor",_anchor)
 	add_child(piece)
 	piece.global_transform = _candidate
 	_design(piece,kit,false)
+	for foot in _feet: _support(piece,foot,false)
+	for part in piece.get_children():
+		if part is MeshInstance3D:
+			var target_pos: Vector3 = part.position
+			part.position -= Vector3.UP*0.20
+			piece.create_tween().tween_property(part,"position",target_pos,0.20).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_dust(piece.global_position)
 	_placed.append(piece)
 	can_place = false
 	built.emit(kit,piece.global_position)
 	return true
+
+func _dust(at: Vector3) -> void:
+	var particles := CPUParticles3D.new()
+	var grain := BoxMesh.new()
+	grain.size = Vector3.ONE*0.075
+	var dust_material := StandardMaterial3D.new()
+	dust_material.albedo_color = Color("#bb9b70")
+	grain.material = dust_material
+	particles.mesh = grain
+	particles.amount = 14
+	particles.lifetime = 0.48
+	particles.one_shot = true
+	particles.explosiveness = 1.0
+	particles.direction = Vector3.UP
+	particles.spread = 78
+	particles.initial_velocity_min = 0.5
+	particles.initial_velocity_max = 1.8
+	particles.emitting = false
+	add_child(particles)
+	particles.global_position = at+Vector3.UP*0.12
+	particles.finished.connect(particles.queue_free)
+	particles.emitting = true
 
 func _part(parent: Node3D, mesh: PrimitiveMesh, at: Vector3, tint: String, tilt: Vector3 = Vector3.ZERO) -> MeshInstance3D:
 	if not _palette.has(tint):
@@ -195,8 +340,12 @@ func dismantle_hint(pos: Vector3,forward: Vector3) -> String:
 func dismantle(pos: Vector3,forward: Vector3) -> String:
 	var piece := _target(pos,forward)
 	if piece == null: return ""
+	for child in _placed:
+		if child.get_meta("anchor",null) == piece: return ""
 	var id := String(piece.get_meta("kit"))
 	_placed.erase(piece)
+	_dust(piece.global_position)
+	piece.collision_layer = 0
 	removed.emit(id,piece.global_position)
 	piece.queue_free()
 	return id
@@ -207,7 +356,29 @@ func _near(id: String,pos: Vector3,reach: float) -> bool:
 	return false
 
 func near_fire(pos: Vector3) -> bool:
-	return _near("fire",pos,4.0)
+	for piece in _placed:
+		if piece.get_meta("kit") != "fire": continue
+		var reach := 6.5 if piece.has_meta("reinforced") else 4.0
+		if piece.global_position.distance_to(pos) < reach: return true
+	return false
+
+func upgrade_at(pos: Vector3, forward: Vector3, pack: Node) -> String:
+	var piece := _target(pos,forward)
+	if piece == null or piece.get_meta("kit") != "fire" or piece.has_meta("reinforced"):
+		return "Mira una hoguera sin mejorar"
+	if not pack.remove_item("stone",4): return "La mejora requiere 4 de piedra"
+	piece.set_meta("reinforced",true)
+	_dust(piece.global_position)
+	for i in 10:
+		var stone := SphereMesh.new()
+		stone.radial_segments = 6
+		stone.rings = 3
+		var direction := Vector3(cos(TAU*i/10),0,sin(TAU*i/10))
+		_part(piece,stone,direction*0.61+Vector3.UP*0.28,"#909388").scale = Vector3(0.29,0.23,0.29)
+	for child in piece.get_children():
+		if child is OmniLight3D:
+			piece.create_tween().tween_property(child,"omni_range",9.0,0.35)
+	return "Hoguera reforzada · mayor alcance de calor"
 
 func near_bench(pos: Vector3) -> bool:
 	return _near("bench",pos,3.8)

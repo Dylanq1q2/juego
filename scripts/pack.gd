@@ -122,43 +122,53 @@ func recipe_ids() -> Array[String]:
 	ids.assign(Supplies.RECIPES.keys())
 	return ids
 
-func recipe_text(id: String) -> String:
+func recipe_text(id: String, batches: int = 1) -> String:
 	if not Supplies.RECIPES.has(id):
 		return ""
 	var recipe: Dictionary = Supplies.RECIPES[id]
 	var parts := PackedStringArray()
 	for ingredient: String in recipe.needs:
-		parts.append("%s %d/%d" % [label(ingredient),amount(ingredient),recipe.needs[ingredient]])
+		parts.append("%s %d/%d" % [label(ingredient),amount(ingredient),recipe.needs[ingredient]*batches])
 	if recipe.get("hearth",false):
 		parts.append("Junto al fuego")
 	if recipe.get("bench",false):
 		parts.append("En la mesa de trabajo")
 	if int(recipe.get("yield",1)) > 1:
 		parts.append("Produce %d" % recipe["yield"])
-	return " · ".join(parts)
+	var detail: String = recipe.get("detail","")
+	return " · ".join(parts) if detail.is_empty() else " · ".join(parts)+"\n"+detail
 
-func _craft_result(id: String, near_fire: bool, near_bench: bool) -> Array[Dictionary]:
-	if not Supplies.RECIPES.has(id):
+func recipe_item(id: String) -> String:
+	return str(Supplies.RECIPES.get(id,{}).get("output",id))
+
+func recipe_output(id: String) -> int:
+	return int(Supplies.RECIPES.get(id,{}).get("yield",1))
+
+func recipe_category(id: String) -> String:
+	return str(Supplies.RECIPES.get(id,{}).get("category","Suministros"))
+
+func _craft_result(id: String, near_fire: bool, near_bench: bool, batches: int) -> Array[Dictionary]:
+	if not Supplies.RECIPES.has(id) or batches < 1 or batches > 5:
 		return []
 	var recipe: Dictionary = Supplies.RECIPES[id]
 	if (recipe.get("hearth",false) and not near_fire) or (recipe.get("bench",false) and not near_bench):
 		return []
 	var result: Array[Dictionary] = slots.duplicate(true)
 	for ingredient: String in recipe.needs:
-		var required: int = recipe.needs[ingredient]
+		var required: int = recipe.needs[ingredient]*batches
 		if amount(ingredient) < required:
 			return []
 		_take(result,ingredient,required)
-	var produced: int = recipe.get("yield",1)
-	if _insert(result,id,produced) != produced:
+	var produced: int = recipe_output(id)*batches
+	if _insert(result,recipe_item(id),produced) != produced:
 		return []
 	return result
 
-func can_craft(id: String, near_fire: bool = false, near_bench: bool = false) -> bool:
-	return not _craft_result(id,near_fire,near_bench).is_empty()
+func can_craft(id: String, near_fire: bool = false, near_bench: bool = false, batches: int = 1) -> bool:
+	return not _craft_result(id,near_fire,near_bench,batches).is_empty()
 
-func craft(id: String, near_fire: bool = false, near_bench: bool = false) -> bool:
-	var result := _craft_result(id,near_fire,near_bench)
+func craft(id: String, near_fire: bool = false, near_bench: bool = false, batches: int = 1) -> bool:
+	var result := _craft_result(id,near_fire,near_bench,batches)
 	if result.is_empty():
 		return false
 	slots = result
