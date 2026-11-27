@@ -75,6 +75,8 @@ func _input(event: InputEvent) -> void:
 			command("pause" if mode == "play" else "resume")
 		elif event.physical_keycode == KEY_TAB and mode in ["play","inventory"]:
 			command("inventory" if mode == "play" else "resume")
+		elif mode == "inventory" and event.physical_keycode >= KEY_1 and event.physical_keycode <= KEY_6:
+			pack.swap_slots(pack.selected,event.physical_keycode-KEY_1)
 		elif mode == "play":
 			match event.physical_keycode:
 				KEY_E:

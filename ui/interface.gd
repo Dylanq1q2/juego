@@ -142,7 +142,26 @@ func slot_button(index: int, compact: bool) -> Button:
 	b.custom_minimum_size=Vector2(109 if compact else 85,55 if compact else 60)
 	b.clip_text=true
 	b.add_theme_font_size_override("font_size",13)
+	if not compact:
+		b.set_drag_forwarding(begin_slot_drag.bind(index,b),accept_slot_drag.bind(index),end_slot_drag.bind(index))
 	return b
+
+func begin_slot_drag(_pos: Vector2, index: int, button: Button) -> Variant:
+	var entry: Dictionary = pack.slots[index]
+	if entry.is_empty(): return null
+	var preview := card(8)
+	preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	preview.add_child(txt("%s  ×%d" % [pack.label(entry.id),entry.count],16,GOLD))
+	button.set_drag_preview(preview)
+	return {"pack_slot":index}
+
+func accept_slot_drag(_pos: Vector2, data: Variant, index: int) -> bool:
+	if mode != "inventory" or not data is Dictionary: return false
+	var source: int = data.get("pack_slot",-1)
+	return source >= 0 and source < pack.slots.size() and source != index and not pack.slots[source].is_empty()
+
+func end_slot_drag(pos: Vector2, data: Variant, index: int) -> void:
+	if accept_slot_drag(pos,data,index): pack.swap_slots(data.pack_slot,index)
 
 func refresh_pack() -> void:
 	erase_children(quick)
@@ -258,7 +277,7 @@ func inventory_page() -> void:
 	drop_btn=btn("Soltar unidad","drop")
 	row.add_child(use_btn)
 	row.add_child(drop_btn)
-	left.add_child(txt("Selecciona un hueco para equiparlo.\nLos seis primeros forman la barra rápida.",14))
+	left.add_child(txt("Arrastra entre casillas para intercambiar objetos.\nO selecciona uno y pulsa 1–6 para asignarlo a la barra.",14))
 	var right:=VBoxContainer.new()
 	right.size_flags_horizontal=Control.SIZE_EXPAND_FILL
 	cols.add_child(right)

@@ -25,6 +25,11 @@ Supervivencia 3D en primera persona para Windows x64. Empiezas por la tarde. Bus
 | Q / X | Usar o soltar una unidad seleccionada |
 | Tab / Esc | Cuaderno / pausa |
 
+En el cuaderno puedes arrastrar una pila sobre otra casilla para intercambiarlas.
+Para asignarla a la barra rápida con el teclado, selecciónala y pulsa **1–6**.
+Si el destino ya está ocupado, su contenido pasa al hueco de origen. El objeto
+trasladado queda equipado y aparece en la mano al volver a la partida.
+
 ## Abrir el proyecto en Godot
 
 1. Descarga el código del repositorio y extrae el ZIP. En el gestor de proyectos de **Godot 4.7.2**, pulsa **Importar** y selecciona `project.godot`.

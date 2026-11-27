@@ -72,6 +72,7 @@ func equip(id: String) -> void:
 	if id == equipped_item: return
 	equipped_item = id
 	for child in tool_model.get_children():
+		tool_model.remove_child(child)
 		child.queue_free()
 	if id in ["axe","iron_axe","pickaxe","stick"]:
 		var shaft := piece(tool_model,Vector3(0,0.11,-0.035),Vector3(0.042,0.40,0.048),Color("#795538"))
@@ -85,6 +86,84 @@ func equip(id: String) -> void:
 			spike.rotation.z = -0.12
 	elif id == "bandage":
 		piece(tool_model,Vector3(-0.025,0.035,-0.08),Vector3(0.12,0.07,0.1),Color("#d3caa5"))
+	elif id == "wood":
+		var bark := rod(Vector3(0,0.10,-0.04),0.066,0.29,Color("#63422d"))
+		bark.rotation.z = 0.35
+		var cut := rod(Vector3(-0.05,0.24,-0.04),0.056,0.008,Color("#c49867"))
+		cut.rotation.z = bark.rotation.z
+	elif id in ["stone","ore"]:
+		lump(Vector3(-0.02,0.085,-0.06),Vector3(0.20,0.16,0.14),Color("#89978e"))
+		if id == "ore":
+			for i in 3:
+				lump(Vector3(-0.07+i*0.047,0.14,-0.02),Vector3(0.045,0.045,0.04),Color("#c58050"))
+	elif id == "fiber":
+		for i in 5:
+			var stem := rod(Vector3(-0.05+0.021*i,0.12,-0.055),0.007,0.30,Color("#a3a564"))
+			stem.rotation.z = (2-i)*0.13
+			lump(stem.position + stem.transform.basis.y*0.15,Vector3(0.023,0.046,0.023),Color("#e4c484"))
+	elif id == "berries":
+		rod(Vector3(-0.03,0.075,-0.04),0.009,0.19,Color("#596942"))
+		for i in 6:
+			lump(Vector3(-0.035+cos(i*2.4)*0.042,0.10+i*0.012,-0.05+sin(i*2.4)*0.03),Vector3.ONE*0.064,Color("#97424e"))
+	elif id == "plank":
+		var board := piece(tool_model,Vector3(-0.015,0.115,-0.04),Vector3(0.12,0.33,0.035),Color("#ad8251"))
+		board.rotation.z = 0.19
+	elif id in ["raw_meat","cooked_meat"]:
+		var cooked := id == "cooked_meat"
+		lump(Vector3(-0.018,0.095,-0.06),Vector3(0.16,0.21,0.10),Color("#955637") if cooked else Color("#bc6465"))
+		rod(Vector3(0,0.0,-0.04),0.022,0.11,Color("#d3c19b"))
+	elif id in ["fire","floor","wall","shelter","bench"]:
+		held_kit(id)
+
+func lump(pos: Vector3, dimensions: Vector3, tint: Color) -> MeshInstance3D:
+	var mesh := SphereMesh.new()
+	mesh.radial_segments = 8
+	mesh.rings = 3
+	var model := held_mesh(mesh,pos,tint)
+	model.scale = dimensions
+	return model
+
+func rod(pos: Vector3, radius: float, height: float, tint: Color) -> MeshInstance3D:
+	var mesh := CylinderMesh.new()
+	mesh.radial_segments = 8
+	mesh.top_radius = radius
+	mesh.bottom_radius = radius
+	mesh.height = height
+	return held_mesh(mesh,pos,tint)
+
+func held_mesh(mesh: PrimitiveMesh, pos: Vector3, tint: Color) -> MeshInstance3D:
+	var model := MeshInstance3D.new()
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = tint
+	mesh.material = mat
+	model.mesh = mesh
+	model.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	model.position = pos
+	tool_model.add_child(model)
+	return model
+
+func held_kit(id: String) -> void:
+	var timber := Color("#946849")
+	var center := Vector3(-0.02,0.075,-0.055)
+	match id:
+		"fire":
+			for i in 6:
+				lump(center+Vector3(cos(i*TAU/6),0,sin(i*TAU/6))*0.075,Vector3(0.07,0.05,0.06),Color("#77817e"))
+			for i in 2:
+				piece(tool_model,center+Vector3.UP*0.035,Vector3(0.13,0.03,0.03),timber).rotation.y = i*1.57
+		"floor","wall":
+			for i in 4:
+				var offset := Vector3(0,i*0.038,0) if id == "wall" else Vector3(0,0,i*0.038-0.06)
+				piece(tool_model,center+offset,Vector3(0.20,0.036,0.036),timber.lightened(i*0.035))
+		"shelter":
+			for side in [-1,1]:
+				var roof := piece(tool_model,center+Vector3(side*0.055,0.055,0),Vector3(0.018,0.18,0.16),Color("#b89763"))
+				roof.rotation.z = side*0.66
+		"bench":
+			piece(tool_model,center+Vector3.UP*0.10,Vector3(0.20,0.025,0.11),timber)
+			for x in [-1,1]:
+				for z in [-1,1]:
+					piece(tool_model,center+Vector3(0.075*x,0.044,0.035*z),Vector3(0.02,0.10,0.02),timber)
 
 func look(relative: Vector2) -> void:
 	if dead: return

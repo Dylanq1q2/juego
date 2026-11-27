@@ -36,11 +36,12 @@ func select_slot(i: int) -> void:
 		changed.emit()
 
 func swap_slots(a: int, b: int) -> void:
-	if a == b or mini(a,b) < 0 or maxi(a,b) >= slots.size():
+	if a == b or mini(a,b) < 0 or maxi(a,b) >= slots.size() or slots[a].is_empty():
 		return
 	var old := slots[a]
 	slots[a] = slots[b]
 	slots[b] = old
+	selected = b
 	changed.emit()
 
 func selected_item() -> String:
